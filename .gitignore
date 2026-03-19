@@ -1,0 +1,17 @@
+# Dependencies
+node_modules/
+
+# Environment & secrets
+.env
+*.p8
+
+# Database (contains real user data)
+data.db
+data.db-shm
+data.db-wal
+
+# macOS
+.DS_Store
+
+# Editor / tool caches
+.claude/

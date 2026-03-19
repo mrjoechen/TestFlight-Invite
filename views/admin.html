@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TestFlight 邀请管理</title>
+  <link rel="stylesheet" href="/style.css">
+  <!-- window.ADMIN_PATH injected by server -->
+  <style>
+    body { background: var(--bg); color: var(--text-primary); }
+
+    .admin-wrap { max-width: 1020px; margin: 0 auto; padding: 28px 20px 60px; }
+
+    /* Header */
+    .admin-header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 24px; gap: 12px;
+    }
+    .admin-header h1 { margin: 0; font-size: 1.4rem; font-weight: 700; color: var(--text-primary); }
+    .header-actions { display: flex; gap: 8px; align-items: center; }
+
+    /* Stat cards */
+    .stats { display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap; }
+    .stat-card {
+      background: var(--card-bg); border-radius: 12px; padding: 14px 18px;
+      flex: 1; min-width: 90px; text-align: center;
+      box-shadow: 0 1px 4px var(--shadow);
+    }
+    .stat-card .num { font-size: 1.7rem; font-weight: 700; color: var(--text-primary); line-height: 1.2; }
+    .stat-card .lbl { font-size: 0.76rem; color: var(--text-secondary); margin-top: 4px; }
+
+    /* Toolbar */
+    .toolbar {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 14px; flex-wrap: wrap; gap: 10px;
+    }
+    .toolbar-left, .toolbar-right { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+    .filters { display: flex; gap: 6px; flex-wrap: wrap; }
+    .filters button {
+      padding: 5px 14px; border: 1px solid var(--border); border-radius: 20px;
+      background: var(--card-bg); cursor: pointer; font-size: 0.82rem;
+      color: var(--text-primary); transition: all 0.15s;
+    }
+    .filters button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .filters button:hover:not(.active) { background: var(--input-bg); }
+
+    .tool-btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      padding: 7px 14px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--card-bg); cursor: pointer; font-size: 0.82rem;
+      color: var(--text-primary); transition: background 0.15s; line-height: 1;
+    }
+    .tool-btn:hover { background: var(--input-bg); }
+
+    /* Auto-approve toggle */
+    .toggle-wrap { display: flex; align-items: center; gap: 7px; }
+    .toggle-wrap span { font-size: 0.82rem; color: var(--text-secondary); white-space: nowrap; }
+    .toggle { position: relative; display: inline-block; width: 38px; height: 22px; flex-shrink: 0; }
+    .toggle input { opacity: 0; width: 0; height: 0; }
+    .toggle-slider {
+      position: absolute; cursor: pointer; inset: 0;
+      background: var(--border); border-radius: 22px; transition: .2s;
+    }
+    .toggle-slider::before {
+      content: ''; position: absolute;
+      height: 16px; width: 16px; left: 3px; bottom: 3px;
+      background: white; border-radius: 50%; transition: .2s;
+    }
+    input:checked + .toggle-slider { background: var(--accent); }
+    input:checked + .toggle-slider::before { transform: translateX(16px); }
+
+    /* Table */
+    .table-wrap {
+      background: var(--card-bg); border-radius: 14px;
+      box-shadow: 0 1px 6px var(--shadow); overflow-x: auto;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    thead tr { background: var(--card-bg); }
+    th {
+      text-align: left; padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      color: var(--text-secondary); font-weight: 600;
+      font-size: 0.74rem; text-transform: uppercase; letter-spacing: .03em;
+      white-space: nowrap;
+    }
+    td { padding: 11px 14px; border-bottom: 1px solid var(--divider); color: var(--text-primary); vertical-align: middle; }
+    tr:last-child td { border-bottom: none; }
+    tbody tr:hover td { background: var(--input-bg); }
+
+    /* Status badges */
+    .badge {
+      display: inline-block; padding: 2px 10px; border-radius: 12px;
+      font-size: 0.72rem; font-weight: 600; white-space: nowrap;
+    }
+    .badge-pending  { background: #FFF3CD; color: #856404; }
+    .badge-invited  { background: #D4EDDA; color: #155724; }
+    .badge-rejected { background: #F8D7DA; color: #721C24; }
+    .badge-failed   { background: #FFE0E0; color: #CC0000; }
+    .badge-removed  { background: #E8E8ED; color: #6e6e73; }
+
+    /* Actions */
+    .actions { display: flex; gap: 5px; flex-wrap: wrap; }
+    .act-btn {
+      padding: 4px 10px; border: 1px solid var(--border); border-radius: 6px;
+      background: var(--card-bg); cursor: pointer; font-size: 0.75rem;
+      color: var(--text-primary); transition: background 0.12s;
+      white-space: nowrap;
+    }
+    .act-btn:hover { background: var(--input-bg); }
+    .act-btn.primary { color: var(--accent); border-color: #99ccff; }
+    .act-btn.primary:hover { background: #f0f7ff; }
+    .act-btn.danger { color: #CC0000; border-color: #ffbbbb; }
+    .act-btn.danger:hover { background: #fff0f0; }
+
+    .error-tip { color: #CC0000; font-size: 0.74rem; max-width: 160px; word-break: break-all; display: block; }
+    .tester-id { font-size: 0.72rem; color: var(--text-secondary); font-family: monospace; }
+    .nickname-cell { color: var(--text-secondary); font-size: 0.83rem; }
+
+    .empty { text-align: center; padding: 52px; color: var(--text-secondary); font-size: 0.9rem; }
+
+    @media (max-width: 680px) {
+      table { font-size: 0.78rem; }
+      th, td { padding: 8px 8px; }
+      .actions { flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+  <div class="admin-wrap">
+
+    <!-- Header -->
+    <div class="admin-header">
+      <h1>TestFlight 邀请管理</h1>
+      <div class="header-actions">
+        <button class="tool-btn" id="themeBtn" onclick="cycleTheme()">🌙</button>
+        <button class="tool-btn" onclick="logout()">退出登录</button>
+      </div>
+    </div>
+
+    <!-- Stats -->
+    <div class="stats" id="stats"></div>
+
+    <!-- Toolbar -->
+    <div class="toolbar">
+      <div class="toolbar-left">
+        <div class="filters" id="filters">
+          <button class="active" data-status="">全部</button>
+          <button data-status="pending">待处理</button>
+          <button data-status="invited">已邀请</button>
+          <button data-status="failed">失败</button>
+          <button data-status="rejected">已拒绝</button>
+          <button data-status="removed">已移除</button>
+        </div>
+      </div>
+      <div class="toolbar-right">
+        <div class="toggle-wrap">
+          <span>自动通过</span>
+          <label class="toggle" title="开启后，用户提交即自动调用 API 发送邀请">
+            <input type="checkbox" id="autoApproveToggle" onchange="setAutoApprove(this.checked)">
+            <span class="toggle-slider"></span>
+          </label>
+        </div>
+        <button class="tool-btn" onclick="exportCSV()">导出 CSV</button>
+        <button class="tool-btn" onclick="loadInvites()">刷新</button>
+      </div>
+    </div>
+
+    <!-- Table -->
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Apple ID</th>
+            <th>昵称</th>
+            <th>状态</th>
+            <th>提交时间</th>
+            <th>备注</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+      <div id="empty" class="empty" style="display:none">暂无数据</div>
+    </div>
+
+  </div>
+
+  <script>
+    // Apply saved theme immediately
+    (function () {
+      var t = localStorage.getItem('theme');
+      if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t);
+    })();
+
+    var ADMIN_PATH = window.ADMIN_PATH || '/admin';
+    var currentFilter = '';
+    var autoApprove = false;
+
+    var ICON_MOON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+    var ICON_SUN  = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4.5"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="7.05" y2="7.05"/><line x1="16.95" y1="16.95" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="7.05" y2="16.95"/><line x1="16.95" y1="7.05" x2="19.07" y2="4.93"/></svg>';
+    var ICON_AUTO = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>';
+
+    // ── Theme ──────────────────────────────────────────────────────────────
+    function getTheme() { return localStorage.getItem('theme') || 'system'; }
+    function cycleTheme() {
+      var cur  = getTheme();
+      var next = cur === 'system' ? 'light' : (cur === 'light' ? 'dark' : 'system');
+      if (next === 'system') {
+        localStorage.removeItem('theme');
+        document.documentElement.removeAttribute('data-theme');
+      } else {
+        localStorage.setItem('theme', next);
+        document.documentElement.setAttribute('data-theme', next);
+      }
+      document.getElementById('themeBtn').innerHTML = { light: ICON_SUN, dark: ICON_MOON, system: ICON_AUTO }[next] || ICON_AUTO;
+    }
+    (function () {
+      document.getElementById('themeBtn').innerHTML = { light: ICON_SUN, dark: ICON_MOON, system: ICON_AUTO }[getTheme()] || ICON_AUTO;
+    })();
+
+    // ── Filter buttons ─────────────────────────────────────────────────────
+    document.querySelectorAll('.filters button').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        document.querySelectorAll('.filters button').forEach(function (b) { b.classList.remove('active'); });
+        btn.classList.add('active');
+        currentFilter = btn.dataset.status;
+        loadInvites();
+      });
+    });
+
+    // ── Settings ───────────────────────────────────────────────────────────
+    async function loadSettings() {
+      var res = await fetch(ADMIN_PATH + '/api/settings');
+      if (res.status === 401) { window.location.href = ADMIN_PATH + '/login'; return; }
+      var data = await res.json();
+      autoApprove = data.autoApprove;
+      document.getElementById('autoApproveToggle').checked = autoApprove;
+    }
+
+    async function setAutoApprove(value) {
+      var res = await fetch(ADMIN_PATH + '/api/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ autoApprove: value }),
+      });
+      var data = await res.json();
+      if (data.ok) {
+        autoApprove = value;
+        loadInvites();
+      } else {
+        alert('设置失败：' + (data.message || '未知错误'));
+        document.getElementById('autoApproveToggle').checked = !value;
+      }
+    }
+
+    // ── Load invites ───────────────────────────────────────────────────────
+    async function loadInvites() {
+      var url = currentFilter
+        ? ADMIN_PATH + '/api/invites?status=' + currentFilter
+        : ADMIN_PATH + '/api/invites';
+      var res = await fetch(url);
+      if (res.status === 401) { window.location.href = ADMIN_PATH + '/login'; return; }
+      var data = await res.json();
+
+      // Stats
+      var statsMap = {};
+      (data.stats || []).forEach(function (s) { statsMap[s.status] = s.count; });
+      var total = Object.values(statsMap).reduce(function (a, b) { return a + b; }, 0);
+      document.getElementById('stats').innerHTML = [
+        ['总计', total],
+        ['待处理', statsMap.pending || 0],
+        ['已邀请', statsMap.invited || 0],
+        ['失败', statsMap.failed || 0],
+        ['已拒绝', statsMap.rejected || 0],
+        ['已移除', statsMap.removed || 0],
+      ].map(function (p) {
+        return '<div class="stat-card"><div class="num">' + p[1] + '</div><div class="lbl">' + p[0] + '</div></div>';
+      }).join('');
+
+      // Table
+      var tbody = document.getElementById('tableBody');
+      var empty = document.getElementById('empty');
+      if (!data.invites || !data.invites.length) {
+        tbody.innerHTML = '';
+        empty.style.display = 'block';
+        return;
+      }
+      empty.style.display = 'none';
+
+      tbody.innerHTML = data.invites.map(function (i) {
+        var noteHtml = '';
+        if (i.error_message) {
+          noteHtml = '<span class="error-tip">' + esc(i.error_message) + '</span>';
+        } else if (i.api_tester_id) {
+          noteHtml = '<span class="tester-id">' + esc(i.api_tester_id.substring(0, 10)) + '…</span>';
+        } else {
+          noteHtml = '<span style="color:var(--text-secondary)">—</span>';
+        }
+
+        var actions = '';
+        if (i.status === 'pending') {
+          actions += '<button class="act-btn primary" onclick="approve(' + i.id + ')">' +
+            (autoApprove ? '重试' : '通过') + '</button>';
+        }
+        if (i.status === 'failed') {
+          actions += '<button class="act-btn primary" onclick="approve(' + i.id + ')">重试</button>';
+        }
+        if (i.status !== 'rejected' && i.status !== 'removed' && i.status !== 'invited') {
+          actions += '<button class="act-btn" onclick="reject(' + i.id + ')">拒绝</button>';
+        }
+        actions += '<button class="act-btn danger" onclick="del(' + i.id + ')">删除</button>';
+
+        return '<tr>' +
+          '<td>' + esc(i.email) + '</td>' +
+          '<td class="nickname-cell">' + esc(i.nickname || '—') + '</td>' +
+          '<td><span class="badge badge-' + i.status + '">' + statusText(i.status) + '</span></td>' +
+          '<td style="white-space:nowrap">' + formatTime(i.created_at) + '</td>' +
+          '<td>' + noteHtml + '</td>' +
+          '<td class="actions">' + actions + '</td>' +
+          '</tr>';
+      }).join('');
+    }
+
+    function statusText(s) {
+      return { pending: '待处理', invited: '已邀请', rejected: '已拒绝', failed: '失败', removed: '已移除' }[s] || s;
+    }
+
+    function formatTime(t) {
+      if (!t) return '—';
+      return new Date(t + 'Z').toLocaleString('zh-CN', {
+        month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+      });
+    }
+
+    function esc(s) {
+      var d = document.createElement('div');
+      d.textContent = String(s == null ? '' : s);
+      return d.innerHTML;
+    }
+
+    // ── Actions ────────────────────────────────────────────────────────────
+    async function approve(id) {
+      if (!confirm('确认发送 TestFlight 邀请？')) return;
+      var res = await fetch(ADMIN_PATH + '/api/invites/' + id + '/approve', { method: 'POST' });
+      var data = await res.json();
+      alert(data.ok ? '邀请已发送' : '失败：' + data.message);
+      loadInvites();
+    }
+
+    async function reject(id) {
+      if (!confirm('确认拒绝该申请？')) return;
+      await fetch(ADMIN_PATH + '/api/invites/' + id + '/status', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'rejected' }),
+      });
+      loadInvites();
+    }
+
+    async function del(id) {
+      if (!confirm('确认删除？如该用户已加入测试组，将同时从 TestFlight 中移除。')) return;
+      var res = await fetch(ADMIN_PATH + '/api/invites/' + id, { method: 'DELETE' });
+      var data = await res.json();
+      if (!data.ok) alert('删除失败：' + data.message);
+      loadInvites();
+    }
+
+    function exportCSV() {
+      window.open(ADMIN_PATH + '/api/export', '_blank');
+    }
+
+    async function logout() {
+      await fetch(ADMIN_PATH + '/logout', { method: 'POST' });
+      window.location.href = ADMIN_PATH + '/login';
+    }
+
+    // ── Init ───────────────────────────────────────────────────────────────
+    async function init() {
+      await loadSettings();
+      loadInvites();
+    }
+    init();
+  </script>
+</body>
+</html>

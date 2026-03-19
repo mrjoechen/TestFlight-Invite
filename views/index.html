@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TestFlight 内测邀请</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/i18n.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1/dist/confetti.browser.min.js"></script>
+  <style>
+    .card-controls {
+      display: flex;
+      justify-content: flex-end;
+      gap: 6px;
+      margin-bottom: 20px;
+    }
+    .ctrl-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--input-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+      line-height: 1;
+      gap: 4px;
+    }
+    .ctrl-btn:hover {
+      background: var(--border);
+      color: var(--text-primary);
+    }
+    .ctrl-btn svg { flex-shrink: 0; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+
+      <!-- Theme + Language controls -->
+      <div class="card-controls">
+        <button class="ctrl-btn" id="themeBtn" onclick="cycleTheme()" title="切换主题"></button>
+        <button class="ctrl-btn" id="langBtn" onclick="toggleLang()">EN</button>
+      </div>
+
+      <!-- App icon -->
+      <div class="app-icon" id="appIcon">
+        <svg width="72" height="72" viewBox="0 0 64 64" fill="none">
+          <rect width="64" height="64" rx="14" fill="#007AFF"/>
+          <path d="M32 16L44 28L32 40L20 28L32 16Z" fill="white" opacity="0.9"/>
+          <path d="M32 24L40 32L32 40L24 32L32 24Z" fill="white"/>
+          <circle cx="32" cy="46" r="3" fill="white" opacity="0.6"/>
+        </svg>
+      </div>
+
+      <h1 id="appTitle">TestFlight 内测邀请</h1>
+      <p class="subtitle" id="appSubtitle">输入你的 Apple ID 即可获取内部测试邀请</p>
+
+      <!-- Invite form -->
+      <form id="inviteForm">
+        <div class="form-group">
+          <label for="email" id="emailLabel">Apple ID（邮箱）</label>
+          <input type="email" id="email" name="email" required
+                 placeholder="your@apple.id" autocomplete="email">
+        </div>
+        <div class="form-group">
+          <label for="nickname" id="nicknameLabel">昵称（可选）</label>
+          <input type="text" id="nickname" name="nickname" placeholder="你的昵称" autocomplete="nickname">
+        </div>
+        <button type="submit" id="submitBtn">获取 TestFlight 邀请</button>
+      </form>
+
+      <div id="inviteResult" class="result" style="display:none"></div>
+
+      <!-- Footer -->
+      <div class="footer">
+        <p id="footerHint1">提交后，TestFlight 邀请将发送至你的邮箱</p>
+        <p>
+          <span id="footerHint2">请安装</span>
+          <a href="https://apps.apple.com/app/testflight/id899247664" target="_blank" id="footerApp">TestFlight App</a>
+          <span id="footerHint3">后接受邀请</span>
+        </p>
+      </div>
+
+    </div>
+  </div>
+
+  <script>
+    // ── SVG icon strings ──────────────────────────────────────────────────
+    var ICON_MOON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+    var ICON_SUN  = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4.5"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="7.05" y2="7.05"/><line x1="16.95" y1="16.95" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="7.05" y2="16.95"/><line x1="16.95" y1="7.05" x2="19.07" y2="4.93"/></svg>';
+    var ICON_AUTO = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>';
+
+    // ── Apply saved theme immediately (avoids flash) ──────────────────────
+    (function () {
+      var t = localStorage.getItem('theme');
+      if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t);
+    })();
+
+    // ── Theme ─────────────────────────────────────────────────────────────
+    function getTheme() { return localStorage.getItem('theme') || 'system'; }
+
+    function cycleTheme() {
+      var cur = getTheme();
+      var next = cur === 'system' ? 'light' : (cur === 'light' ? 'dark' : 'system');
+      if (next === 'system') {
+        localStorage.removeItem('theme');
+        document.documentElement.removeAttribute('data-theme');
+      } else {
+        localStorage.setItem('theme', next);
+        document.documentElement.setAttribute('data-theme', next);
+      }
+      updateThemeBtn();
+    }
+
+    function updateThemeBtn() {
+      var icons = { light: ICON_SUN, dark: ICON_MOON, system: ICON_AUTO };
+      document.getElementById('themeBtn').innerHTML = icons[getTheme()] || ICON_AUTO;
+    }
+
+    // ── Language ──────────────────────────────────────────────────────────
+    function toggleLang() {
+      window.i18n.setLang(window.i18n.getLang() === 'zh' ? 'en' : 'zh');
+      applyI18n();
+    }
+
+    function applyI18n() {
+      var t = window.i18n.t;
+      var lang = window.i18n.getLang();
+      document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+      document.getElementById('langBtn').textContent = lang === 'zh' ? 'EN' : '中';
+      document.getElementById('appSubtitle').textContent   = t('app.subtitle');
+      document.getElementById('emailLabel').textContent    = t('form.email.label');
+      document.getElementById('email').placeholder         = t('form.email.placeholder');
+      document.getElementById('nicknameLabel').textContent = t('form.nickname.label');
+      document.getElementById('nickname').placeholder      = t('form.nickname.placeholder');
+      document.getElementById('submitBtn').textContent     = t('form.submit');
+      document.getElementById('footerHint1').textContent   = t('footer.hint1');
+      document.getElementById('footerHint2').textContent   = t('footer.hint2');
+      document.getElementById('footerApp').textContent     = t('footer.hint2.app');
+      document.getElementById('footerHint3').textContent   = t('footer.hint2.after');
+    }
+
+    // ── Load config (app name + logo) ─────────────────────────────────────
+    async function loadConfig() {
+      try {
+        var res = await fetch('/api/config');
+        var config = await res.json();
+        var name = config.appName || 'TestFlight 内测邀请';
+        document.title = name;
+        document.getElementById('appTitle').textContent = name;
+        if (config.appLogoUrl) {
+          document.getElementById('appIcon').innerHTML =
+            '<img src="' + config.appLogoUrl + '" width="72" height="72" ' +
+            'style="border-radius:16px;object-fit:cover" alt="' + name + '">';
+        }
+      } catch (_) { /* use defaults */ }
+    }
+
+    // ── Confetti (canvas-confetti library) ───────────────────────────────
+    function launchConfetti() {
+      var colors = ['#007AFF','#34C759','#FF9500','#FF3B30','#AF52DE','#5AC8FA','#FFCC00','#FF6B35','#30D158'];
+      // Initial centre burst
+      confetti({
+        particleCount: 120,
+        spread: 70,
+        origin: { x: 0.5, y: 0.65 },
+        colors: colors,
+        gravity: 0.8,
+        scalar: 1.1,
+        ticks: 260,
+      });
+      // Side cannons for a fuller effect
+      setTimeout(function () {
+        confetti({ particleCount: 40, angle: 60,  spread: 55, origin: { x: 0, y: 0.65 }, colors: colors, gravity: 0.9, ticks: 220 });
+        confetti({ particleCount: 40, angle: 120, spread: 55, origin: { x: 1, y: 0.65 }, colors: colors, gravity: 0.9, ticks: 220 });
+      }, 150);
+    }
+
+    // ── Invite form ───────────────────────────────────────────────────────
+    document.getElementById('inviteForm').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      var btn    = document.getElementById('submitBtn');
+      var result = document.getElementById('inviteResult');
+      var email    = document.getElementById('email').value.trim();
+      var nickname = document.getElementById('nickname').value.trim();
+
+      btn.disabled    = true;
+      btn.textContent = window.i18n.t('form.submitting');
+      result.style.display = 'none';
+
+      try {
+        var res  = await fetch('/api/invite', {
+          method:  'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body:    JSON.stringify({ email: email, nickname: nickname }),
+        });
+        var data = await res.json();
+        result.style.display = 'block';
+        result.className     = 'result ' + (data.ok ? 'success' : 'error');
+        result.textContent   = data.message;
+        if (data.ok) {
+          document.getElementById('inviteForm').reset();
+          launchConfetti();
+        }
+      } catch (_) {
+        result.style.display = 'block';
+        result.className     = 'result error';
+        result.textContent   = window.i18n.t('net.error');
+      } finally {
+        btn.disabled    = false;
+        btn.textContent = window.i18n.t('form.submit');
+      }
+    });
+
+    // ── Init ──────────────────────────────────────────────────────────────
+    updateThemeBtn();
+    applyI18n();
+    loadConfig();
+  </script>
+</body>
+</html>
