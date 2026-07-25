@@ -1,175 +1,294 @@
 # TestFlight Invite
 
-**[中文文档](./README.zh.md)**
+> A self-hosted web service that lets beta testers sign up for your TestFlight group by entering their Apple ID — no manual work required.
 
-A self-hosted TestFlight beta invitation service. Users submit their Apple ID to join your beta group — the server handles the App Store Connect API calls automatically.
-
-![Node.js](https://img.shields.io/badge/Node.js-18%2B-brightgreen) ![License](https://img.shields.io/badge/license-MIT-blue)
+**[中文文档 →](./README.zh.md)**
 
 ---
 
 ## Features
 
-- **Invite flow** — users submit their Apple ID (+ optional nickname) to request access
-- **Auto-approve** — optionally call the App Store Connect API immediately on submission, or hold for admin review
-- **Self-removal** — users can remove their own Apple ID from the beta group at any time
-- **Admin dashboard** — view all submissions, filter by status, approve / reject / delete, export CSV
-- **i18n** — Chinese & English, auto-detected from browser language, manually switchable
-- **Dark mode** — follows system theme, manually overridable
-- **Configurable** — app name, logo, admin path, and auto-approve are all environment variables
+| | |
+|---|---|
+| **One-click sign-up** | Users enter their Apple ID (+ optional nickname); the invitation is sent automatically or queued for admin review |
+| **Self-service removal** | Testers can leave the beta group themselves, with optional reason & feedback |
+| **Auto-approve toggle** | Enable to call the App Store Connect API immediately on submission; disable to hold requests for manual review |
+| **Admin dashboard** | Approve, retry, reject, or delete records; real-time stats; one-click CSV export |
+| **Custom admin path** | Change `/admin` to any slug (e.g. `/manage`) to reduce exposure |
+| **App branding** | Custom name and logo (remote URL or local file path) configurable via `.env` |
+| **Dark mode** | Follows system preference; user can override to light / dark / system |
+| **Bilingual UI** | Chinese and English, auto-detected from the browser, switchable in-page |
+| **Confetti on success** | Powered by [canvas-confetti](https://github.com/catdad/canvas-confetti) |
+| **Docker-ready** | One-command local run; `deploy.sh` for one-command remote deployment |
+
+---
+
+## Requirements
+
+- **Node.js 18+** (or Docker)
+- An [App Store Connect API Key](https://appstoreconnect.apple.com/access/integrations/api) with **App Manager** role
+- Your app's **App ID** and **Beta Group ID**
+
+---
+
+## Quick Start
+
+### Local — Node.js
+
+```bash
+# 1. Clone & install
+git clone https://github.com/your-username/testflight-invite.git
+cd testflight-invite
+npm install
+
+# 2. Configure
+cp .env.example .env
+#  → open .env and fill in your values
+
+# 3. Place your .p8 private key
+mkdir keys
+cp ~/Downloads/AuthKey_XXXXXXXXXX.p8 keys/
+
+# 4. Run
+npm run dev      # development (auto-restarts on file changes)
+npm start        # production
+```
+
+Open <http://localhost:3000> for the invite page.
+Admin panel: <http://localhost:3000/admin> (or whatever `ADMIN_PATH` you configured).
+
+### Local — Docker
+
+```bash
+cp .env.example .env    # fill in your values
+mkdir -p keys data
+cp ~/Downloads/AuthKey_XXXXXXXXXX.p8 keys/
+
+docker compose up -d
+```
+
+---
+
+## One-Command Remote Deployment
+
+> **Remote prerequisite:** Docker + Docker Compose plugin
+> Install with: `curl -fsSL https://get.docker.com | sh`
+
+```bash
+./deploy.sh user@your-server.com
+
+# deploy to a custom directory
+./deploy.sh user@your-server.com /opt/testflight-invite
+```
+
+What the script does:
+
+1. `rsync` source code to the server (excludes `.env`, `keys/`, `data/`, `node_modules/`)
+2. Syncs `.env` and `keys/` separately with `chmod 600`
+3. Ensures the `data/` directory exists on the remote
+4. Runs `docker compose build --pull && docker compose up -d --remove-orphans`
+
+---
+
+## Configuration
+
+Copy `.env.example` → `.env` and fill in all required fields.
+
+### Server
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `PORT` | `3000` | HTTP listen port |
+| `SESSION_SECRET` | — | **Required.** Random string for session encryption (`openssl rand -hex 32`) |
+
+### Admin
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `ADMIN_PASSWORD` | — | **Required.** Dashboard login password |
+| `ADMIN_PATH` | `admin` | URL slug for the admin panel. `manage` → `/manage` |
+
+### App Branding
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `APP_NAME` | `TestFlight 内测` | Page title and heading shown to users |
+| `APP_LOGO_URL` | _(empty)_ | App icon on the invite page. Accepts a remote URL (`https://…`) or a local path (`./assets/icon.png`). Leave blank to use the default SVG. |
+
+### Invite Behaviour
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `AUTO_APPROVE` | `false` | `true` → invite via App Store Connect API immediately on submission. `false` → save as pending; admin must click **Approve**. Can also be toggled live from the admin dashboard without a server restart. |
+
+### App Store Connect API
+
+| Variable | Description |
+|----------|-------------|
+| `ASC_API_KEY_ID` | Key ID from **App Store Connect → Users and Access → Integrations → API Keys** |
+| `ASC_ISSUER_ID` | Issuer ID shown on the same page |
+| `ASC_PRIVATE_KEY_PATH` | Path to the `.p8` file, e.g. `./keys/AuthKey_XXXXXXXXXX.p8` |
+| `ASC_APP_ID` | Your app's numeric App ID (found under App Information in App Store Connect) |
+| `ASC_BETA_GROUP_ID` | Beta group ID — see below |
+
+#### Finding your Beta Group ID
+
+```bash
+curl -H "Authorization: Bearer <your-jwt>" \
+  "https://api.appstoreconnect.apple.com/v1/apps/<ASC_APP_ID>/betaGroups"
+```
+
+The `id` field in the response is your `ASC_BETA_GROUP_ID`.
+
+---
 
 ## Project Structure
 
 ```
 testflight-invite/
-├── server.js               # Express entry point
-├── db.js                   # SQLite database (better-sqlite3)
-├── appstore.js             # App Store Connect API client (JWT auth)
+├── server.js              # Express entry point, middleware, /api/config
+├── db.js                  # SQLite setup, auto-migration, prepared statements
+├── appstore.js            # App Store Connect API client (ES256 JWT + HTTPS)
 ├── routes/
-│   ├── invite.js           # POST /api/invite   POST /api/remove
-│   └── admin.js            # Admin dashboard routes (configurable path)
+│   ├── invite.js          # POST /api/invite   POST /api/remove
+│   └── admin.js           # Admin pages, REST API, settings endpoints
 ├── views/
-│   ├── index.html          # Public invite page
-│   ├── admin.html          # Admin dashboard
-│   └── admin-login.html    # Admin login
+│   ├── index.html         # User-facing invite page
+│   ├── admin-login.html   # Admin login
+│   └── admin.html         # Admin dashboard
 ├── public/
-│   ├── style.css           # Shared styles (CSS variables + dark mode)
-│   └── i18n.js             # zh / en translations
-├── .env.example            # Configuration template
-└── package.json
+│   ├── style.css          # Shared styles (CSS variables, dark / light theme)
+│   └── i18n.js            # zh / en translation strings
+├── keys/                  # .p8 private key — git-ignored, mounted read-only in Docker
+├── data/                  # SQLite database — git-ignored, persisted as Docker volume
+├── Dockerfile
+├── docker-compose.yml
+├── deploy.sh              # One-command remote deploy via rsync + SSH
+└── .env.example           # Configuration template
 ```
 
-## Quick Start
-
-### 1. Clone & install
-
-```bash
-git clone https://github.com/YOUR_USERNAME/testflight-invite.git
-cd testflight-invite
-npm install
-```
-
-### 2. Configure
-
-```bash
-cp .env.example .env
-```
-
-Edit `.env`:
-
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `PORT` | Server port | `3000` |
-| `SESSION_SECRET` | Session encryption key — use a long random string | — |
-| `ADMIN_PASSWORD` | Admin dashboard password | — |
-| `ADMIN_PATH` | Admin panel URL path segment | `admin` |
-| `APP_NAME` | App name shown on the invite page | `TestFlight 内测` |
-| `APP_LOGO_URL` | App icon — remote URL **or** local file path (absolute/relative) | *(default SVG)* |
-| `AUTO_APPROVE` | `true` = call API on submission; `false` = admin must approve | `false` |
-| `ASC_API_KEY_ID` | App Store Connect API Key ID | — |
-| `ASC_ISSUER_ID` | App Store Connect Issuer ID | — |
-| `ASC_PRIVATE_KEY_PATH` | Path to the downloaded `.p8` private key | — |
-| `ASC_APP_ID` | Your App ID in App Store Connect | — |
-| `ASC_BETA_GROUP_ID` | Target beta group ID | — |
-
-**Getting App Store Connect credentials:**
-
-1. Go to [App Store Connect → Users and Access → Integrations → API Keys](https://appstoreconnect.apple.com/access/integrations/api), create an API Key, and download the `.p8` file.
-2. Find your `ASC_BETA_GROUP_ID` by querying:
-   ```
-   GET https://api.appstoreconnect.apple.com/v1/apps/{appId}/betaGroups
-   ```
-
-### 3. Run
-
-```bash
-# Production
-npm start
-
-# Development (auto-restart on file changes, requires Node.js 18.11+)
-npm run dev
-```
-
-- Invite page: `http://localhost:3000`
-- Admin panel: `http://localhost:3000/<ADMIN_PATH>`
-
-## How It Works
-
-### Auto-approve enabled (`AUTO_APPROVE=true`)
-
-```
-User submits Apple ID
-  → Saved to DB (pending)
-  → App Store Connect API called immediately
-      POST /v1/betaTesters  →  create tester & add to group
-      POST /v1/betaTesterInvitations  →  send invitation email
-  → Status updated to "invited" (or "failed" on error)
-```
-
-### Manual review (`AUTO_APPROVE=false`)
-
-```
-User submits Apple ID
-  → Saved to DB (pending)
-Admin logs in → clicks "Approve"
-  → App Store Connect API called
-  → Status updated to "invited" (or "failed")
-```
-
-### Self-removal
-
-```
-User clicks "Leave Beta" at the bottom of the invite page
-  → Enters Apple ID, selects reason, optionally leaves feedback
-  → Confirms removal
-  → Server removes tester from beta group via API
-  → Status updated to "removed"
-```
+---
 
 ## API Reference
 
-### Public endpoints
+### Public
 
 | Method | Path | Description |
 |--------|------|-------------|
 | `GET` | `/` | Invite page |
+| `GET` | `/api/config` | Returns `appName`, `appLogoUrl`, `autoApprove` (no secrets) |
 | `POST` | `/api/invite` | Submit Apple ID for an invitation |
-| `POST` | `/api/remove` | Self-remove from beta group |
-| `GET` | `/api/config` | Page config (app name, logo, auto-approve flag) |
+| `POST` | `/api/remove` | Self-remove Apple ID from the beta group |
 
-### Admin endpoints (require session auth, path prefix = `ADMIN_PATH`)
+**POST /api/invite** — body:
+```json
+{ "email": "user@example.com", "nickname": "optional" }
+```
+
+**POST /api/remove** — body:
+```json
+{
+  "email": "user@example.com",
+  "reason": "no_longer | too_many_bugs | changed_mind | other",
+  "feedback": "optional free text"
+}
+```
+
+### Admin (prefix = `/<ADMIN_PATH>`, session required)
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/<path>` | Admin dashboard |
+| `GET` | `/<path>` | Dashboard |
 | `GET` | `/<path>/login` | Login page |
 | `POST` | `/<path>/login` | Authenticate |
 | `POST` | `/<path>/logout` | Log out |
-| `GET` | `/<path>/api/invites` | List submissions (supports `?status=` filter) |
-| `POST` | `/<path>/api/invites/:id/approve` | Approve / retry (calls ASC API) |
-| `PUT` | `/<path>/api/invites/:id/status` | Update status (e.g. reject) |
-| `DELETE` | `/<path>/api/invites/:id` | Delete record + remove from beta group |
-| `GET` | `/<path>/api/export` | Export all records as CSV |
-| `GET` | `/<path>/api/settings` | Get runtime settings |
-| `PUT` | `/<path>/api/settings` | Update runtime settings (auto-approve toggle) |
+| `GET` | `/<path>/api/invites` | List records (optional `?status=`) |
+| `POST` | `/<path>/api/invites/:id/approve` | Approve / retry — calls App Store Connect API |
+| `PUT` | `/<path>/api/invites/:id/status` | Manually set status |
+| `DELETE` | `/<path>/api/invites/:id` | Remove from TestFlight group + delete record |
+| `GET` | `/<path>/api/export` | Download all records as UTF-8 BOM CSV |
+| `GET` | `/<path>/api/settings` | Read runtime settings |
+| `PUT` | `/<path>/api/settings` | Update runtime settings (e.g. `{ "autoApprove": true }`) |
 
-## Submission Statuses
+---
 
-| Status | Meaning |
-|--------|---------|
-| `pending` | Submitted, awaiting admin action |
-| `invited` | API call succeeded, invitation email sent |
-| `failed` | API call failed (retryable) |
-| `rejected` | Rejected by admin |
-| `removed` | Removed from beta group |
+## Invite Status Flow
 
-## Security Notes
+```
+User submits
+     │
+     ├─ AUTO_APPROVE=true ──► [App Store Connect API]
+     │                               ├─ success → invited ✓
+     │                               └─ failure → failed  ✗  (admin can retry)
+     │
+     └─ AUTO_APPROVE=false ─► pending
+                                  │
+                         Admin clicks Approve
+                                  │
+                         [App Store Connect API]
+                                  ├─ success → invited ✓
+                                  └─ failure → failed  ✗
+```
 
-- `.env` and `.p8` private key files are excluded by `.gitignore` — **never commit them**
-- `data.db` (and WAL files) are also excluded — they contain real user data
-- Use a long random string for `SESSION_SECRET` in production
-- Rate limiting is applied to `/api/invite` (10 req / 15 min) and `/api/remove` (5 req / 15 min)
-- Consider running behind a reverse proxy (Nginx / Caddy) with HTTPS in production
+Additional statuses: `rejected` (admin), `removed` (self-removal or admin delete).
+
+---
+
+## Production Deployment Checklist
+
+### Required before going live
+
+| Item | Detail |
+|------|--------|
+| **HTTPS** | Always run behind a TLS-terminating reverse proxy (Nginx/Caddy). Never expose port 3000 directly. |
+| **SESSION_SECRET** | Generate with `openssl rand -hex 32`. The server refuses to start if it's missing or uses the placeholder value. |
+| **COOKIE_SECURE** | Set `COOKIE_SECURE=true` in `.env` when behind HTTPS so the session cookie is marked `Secure`. |
+| **Firewall** | Allow only ports 80 and 443 from the internet. Block 3000. |
+| **ADMIN_PATH** | Use a non-obvious slug (e.g. a random word). The login route is also rate-limited (5 attempts / 15 min per IP). |
+| **ADMIN_PASSWORD** | Use a strong password (≥ 16 random characters). `openssl rand -base64 16` |
+
+### Reverse proxy (Nginx example)
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name your-domain.com;
+
+    ssl_certificate     /etc/letsencrypt/live/your-domain.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/your-domain.com/privkey.pem;
+
+    location / {
+        proxy_pass         http://127.0.0.1:3000;
+        proxy_set_header   Host              $host;
+        proxy_set_header   X-Real-IP         $remote_addr;
+        proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+> **`trust proxy`** is already enabled in `server.js` so rate limiting and session security work correctly behind a proxy. If you expose the app **directly** to the internet without a proxy, remove `app.set('trust proxy', 1)` from `server.js`.
+
+### Rate limits
+
+| Endpoint | Limit |
+|----------|-------|
+| `POST /api/invite` | 10 requests / 15 min / IP |
+| `POST /api/remove` | 5 requests / 15 min / IP |
+| `POST /<ADMIN_PATH>/login` | 5 attempts / 15 min / IP |
+
+### Security features summary
+
+- `.env`, `keys/`, `data/` are git-ignored and excluded from Docker images via `.dockerignore`
+- Session cookies: `httpOnly`, `sameSite: strict`, optionally `secure`
+- Security headers on every response: `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`
+- Request body size capped at 32 KB
+- Input length limits: email ≤ 254 chars, nickname ≤ 50 chars, feedback ≤ 500 chars
+- CSV export sanitized against formula injection
+- `/api/app-logo` restricted to image file extensions only
+- All admin API routes require a valid session; unauthenticated JSON requests get `401`
+
+---
 
 ## License
 

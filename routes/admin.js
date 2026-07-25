@@ -1,6 +1,7 @@
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
+const rateLimit = require('express-rate-limit');
 const {
   getAllInvites,
   getInvitesByStatus,
@@ -46,7 +47,16 @@ module.exports = function makeAdminRouter(adminPath) {
   });
 
   // ── Auth ─────────────────────────────────────────────────────────────────
-  router.post(adminPath + '/login', (req, res) => {
+  // Brute-force protection: 5 attempts per 15 min per IP
+  const loginLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 5,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { ok: false, message: '登录尝试过于频繁，请 15 分钟后再试' },
+  });
+
+  router.post(adminPath + '/login', loginLimiter, (req, res) => {
     const { password } = req.body;
     if (password === process.env.ADMIN_PASSWORD) {
       req.session.isAdmin = true;
@@ -118,9 +128,14 @@ module.exports = function makeAdminRouter(adminPath) {
   router.get(adminPath + '/api/export', requireAuth, (req, res) => {
     const invites = getAllInvites.all();
     const header = 'ID,Email,昵称,状态,API Tester ID,错误信息,创建时间,更新时间\n';
+    // Sanitize fields that could contain formula injection (=, +, -, @, tab, CR)
+    const csvEsc = (v) => {
+      const s = String(v == null ? '' : v).replace(/"/g, '""');
+      return /^[=+\-@\t\r]/.test(s) ? `\t${s}` : s;
+    };
     const rows = invites
       .map((i) =>
-        `${i.id},"${i.email}","${i.nickname || ''}","${i.status}","${i.api_tester_id}","${i.error_message}","${i.created_at}","${i.updated_at}"`
+        `${i.id},"${csvEsc(i.email)}","${csvEsc(i.nickname)}","${csvEsc(i.status)}","${csvEsc(i.api_tester_id)}","${csvEsc(i.error_message)}","${csvEsc(i.created_at)}","${csvEsc(i.updated_at)}"`
       )
       .join('\n');
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');

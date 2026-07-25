@@ -1,0 +1,19 @@
+# Never bake secrets or user data into the image
+.env
+keys/
+data/
+*.p8
+data.db
+data.db-shm
+data.db-wal
+
+# Dependencies are installed inside the image via npm ci
+node_modules/
+
+# Version control & tooling
+.git/
+.gitignore
+.claude/
+
+# Docs
+README*.md

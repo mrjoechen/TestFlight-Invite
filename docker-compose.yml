@@ -1,0 +1,23 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      # Docker Compose reads PORT from .env for this substitution
+      - "${PORT:-3000}:${PORT:-3000}"
+    env_file: .env
+    environment:
+      # Override the DB path so SQLite is written to the mounted volume
+      - DATA_DIR=/app/data
+    volumes:
+      # Persist SQLite database outside the container
+      - ./data:/app/data
+      # Mount the App Store Connect .p8 private key (read-only)
+      # Filename must match ASC_PRIVATE_KEY_PATH in .env, e.g. ./keys/AuthKey_XXXX.p8
+      - ./keys:/app/keys:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:${PORT:-3000}/api/config"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

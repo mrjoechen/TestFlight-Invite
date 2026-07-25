@@ -22,6 +22,9 @@ router.post('/api/invite', async (req, res) => {
     }
 
     const normalizedEmail = email.trim().toLowerCase();
+    if (normalizedEmail.length > 254) {
+      return res.status(400).json({ ok: false, message: '邮箱地址过长' });
+    }
 
     const existing = findByEmail.get(normalizedEmail);
     if (existing && existing.status !== 'removed') {
@@ -29,7 +32,8 @@ router.post('/api/invite', async (req, res) => {
     }
 
     // Upsert (handles re-submission after self-removal)
-    upsertInvite.run(normalizedEmail, (nickname || '').trim());
+    const cleanNickname = (nickname || '').trim().slice(0, 50); // max 50 chars
+    upsertInvite.run(normalizedEmail, cleanNickname);
     const invite = findByEmail.get(normalizedEmail);
     const inviteId = invite.id;
 
@@ -37,7 +41,7 @@ router.post('/api/invite', async (req, res) => {
 
     if (autoApprove) {
       try {
-        const { testerId } = await inviteTester(normalizedEmail, (nickname || '').trim() || undefined, undefined);
+        const { testerId } = await inviteTester(normalizedEmail, cleanNickname || undefined, undefined);
         updateAfterApiCall.run('invited', testerId, '', inviteId);
         return res.json({ ok: true, message: 'TestFlight 邀请已发送，请检查你的邮箱！' });
       } catch (apiErr) {
@@ -100,11 +104,14 @@ router.post('/api/remove', async (req, res) => {
       throw e;
     }
 
+    const cleanReason   = (reason   || '').trim().slice(0, 50);
+    const cleanFeedback = (feedback || '').trim().slice(0, 500);
+
     // Update DB record
     if (existing) {
-      updateRemoved.run((reason || '').trim(), (feedback || '').trim(), normalizedEmail);
+      updateRemoved.run(cleanReason, cleanFeedback, normalizedEmail);
     } else {
-      insertRemoved.run(normalizedEmail, (reason || '').trim(), (feedback || '').trim());
+      insertRemoved.run(normalizedEmail, cleanReason, cleanFeedback);
     }
 
     return res.json({ ok: true, message: '已成功从测试组中移除' });
